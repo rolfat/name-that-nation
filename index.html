@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Name that Nation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm, focused geography drill — the map is the whole screen.
+   IDEA: an unlabelled wall atlas in a classroom, a spotlight on one country.
+   PICTURE: full-bleed world map, glowing target, a pulsing ring for tiny states.
+   COLOUR and TYPE: deep sea ground, pale land, sun-yellow target; Hanken Grotesk.
+   LAYOUT: thin score strip on top, answer box floating bottom-centre, locator inset bottom-left. */
+:root{color-scheme:light dark;
+ --sea:light-dark(#a9cfe0,#0a2233);--sea2:light-dark(#bcdbe8,#0f2c40);--land:light-dark(#f6f7f4,#2a3d4a);--edge:light-dark(#7f98a6,#557185);
+ --ink:light-dark(#0b2235,#eef4f7);--muted:light-dark(#47627a,#9db5c4);--panel:light-dark(rgba(255,255,255,.94),rgba(10,28,42,.94));--line:light-dark(#d5e1e7,#24425a);
+ --target:#ffc21a;--ok:#1fae6a;--bad:#ff4f6d;--skip:#8a9aa6;--okl:light-dark(#bfe9d3,#1f5a43);--badl:light-dark(#ffd0d8,#6b2a3a);--skipl:light-dark(#dfe4e8,#3a4b57)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--sea);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#bar{position:fixed;top:0;left:0;right:0;z-index:5;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px max(2vw,12px);background:var(--panel);border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+#bar h1{font-size:19px;font-weight:700;margin:0;letter-spacing:-.01em;white-space:nowrap}
+.stats{display:flex;gap:14px;font-size:14px;color:var(--muted);flex-wrap:wrap}
+.stats b{color:var(--ink);font-variant-numeric:tabular-nums}
+.stats .o b{color:var(--ok)}.stats .x b{color:var(--bad)}
+.sp{flex:1}
+.ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{min-height:38px;padding:6px 14px;border:1px solid var(--line);border-radius:10px;background:transparent;cursor:pointer;font-size:14px;font-weight:600}
+.btn:hover{background:var(--sea2)}
+.btn:focus-visible,.tog input:focus-visible{outline:3px solid var(--target);outline-offset:2px}
+.tog{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted);cursor:pointer;min-height:38px}
+.tog input{width:18px;height:18px;accent-color:var(--ok)}
+#prog{position:absolute;left:0;bottom:-1px;height:3px;background:var(--target);width:0;transition:width .4s}
+</style>
+<header id="bar">
+ <h1>Name that Nation</h1>
+ <div class="stats" aria-live="polite">
+  <span class="o">Correct <b id="sOk">0</b></span><span class="x">Gave up <b id="sGave">0</b></span><span>Wrong guesses <b id="sBad">0</b></span><span>Skipped <b id="sSkip">0</b></span><span>Left <b id="sLeft">–</b></span>
+ </div>
+ <div class="sp"></div>
+ <div class="ctl">
+  <label class="tog"><input type="checkbox" id="terr"> Include territories</label>
+  <button class="btn" id="restart" type="button">Restart</button>
+ </div>
+ <div id="prog"></div>
+</header>
+
+<style>
+#map{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#map:active{cursor:grabbing}
+.sphere{fill:var(--sea)}
+.grat{fill:none;stroke:var(--sea2);stroke-width:.8;vector-effect:non-scaling-stroke}
+.c{fill:var(--land);stroke:var(--edge);stroke-width:.6;vector-effect:non-scaling-stroke;stroke-linejoin:round;transition:fill .35s}
+.c.ok{fill:var(--okl)}.c.gave{fill:var(--badl)}.c.skip{fill:var(--skipl)}
+.c.tgt{fill:var(--target);stroke:#7a5200;stroke-width:1.4}
+.c.tgt.ok{fill:var(--ok)}.c.tgt.gave{fill:var(--bad)}
+#ring{fill:none;stroke:var(--target);stroke-width:3;pointer-events:none;filter:drop-shadow(0 0 3px rgba(0,0,0,.5))}
+#ring.pulse{animation:pulse 1.4s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes pulse{0%{opacity:1;transform:scale(.7)}100%{opacity:.15;transform:scale(1.25)}}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-size:17px;color:var(--muted);z-index:3;pointer-events:none}
+</style>
+<svg id="map" aria-label="World map with one country highlighted"></svg>
+<div id="load">Loading the world map…</div>
+
+<style>
+#inset{position:fixed;left:max(2vw,12px);bottom:18px;width:190px;height:100px;z-index:4;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--sea);box-shadow:0 4px 14px rgba(0,0,0,.18)}
+#inset svg{width:100%;height:100%;display:block}
+#inset .c{stroke:none;transition:none}
+#vp{fill:none;stroke:var(--bad);stroke-width:1.6}
+#dot{fill:var(--bad)}
+@media(max-width:700px){#inset{display:none}}
+</style>
+<div id="inset" aria-hidden="true"><svg id="mini"></svg></div>
+
+<style>
+#ask{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:min(440px,calc(100vw - 24px));z-index:6}
+#box{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+#q{font-size:13px;color:var(--muted);margin:0 2px 6px;display:flex;justify-content:space-between;gap:8px}
+#q kbd{font:600 12px/1 "Hanken Grotesk",sans-serif;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:2px 5px;color:var(--ink)}
+.inrow{display:flex;gap:8px}
+#give{flex:none;min-height:48px;border-radius:10px}
+#give:disabled{opacity:.45;cursor:default}
+#in.shake{animation:shake .35s}
+@keyframes shake{0%,100%{transform:none}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+#in{flex:1;width:100%;font-size:18px;padding:11px 14px;border-radius:10px;border:2px solid var(--line);background:light-dark(#fff,#07192a);outline:none}
+#in:focus{border-color:var(--target)}
+#in:disabled{opacity:.6}
+#sug{position:absolute;left:12px;right:12px;bottom:calc(100% - 4px);margin:0;padding:6px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 -8px 24px rgba(0,0,0,.18);display:none}
+#sug.on{display:block}
+#sug li{padding:9px 12px;border-radius:8px;cursor:pointer;display:flex;justify-content:space-between;gap:10px}
+#sug li small{color:var(--muted);font-size:13px}
+#sug li.hi{background:var(--target);color:#2b1d00}
+#sug li.hi small{color:#5c4300}
+#fb{min-height:24px;margin:8px 2px 0;font-weight:600;font-size:15px}
+#fb.ok{color:var(--ok)}#fb.bad,#fb.gave{color:var(--bad)}#fb.skip{color:var(--muted)}#fb.warn{color:var(--muted);font-weight:400}
+</style>
+<div id="ask">
+ <div id="box">
+  <ul id="sug" role="listbox"></ul>
+  <p id="q"><span id="qn">Which country is highlighted?</span><span><kbd>Enter</kbd> answer · <kbd>Tab</kbd> next · <kbd>Shift</kbd>+<kbd>Tab</kbd> back</span></p>
+  <div class="inrow">
+   <input id="in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Start typing a country…" aria-label="Country name" role="combobox" aria-controls="sug" aria-autocomplete="list" disabled>
+   <button class="btn" id="give" type="button" disabled>Give up</button>
+  </div>
+  <div id="fb" aria-live="assertive"></div>
+ </div>
+</div>
+
+<style>
+#end{position:fixed;inset:0;z-index:10;display:none;place-items:center;background:rgba(5,20,32,.55);padding:16px}
+#end.on{display:grid}
+#card{background:var(--panel);border-radius:18px;padding:28px;width:min(520px,100%);max-height:90vh;overflow:auto;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+#card h2{font-size:clamp(32px,7vw,48px);line-height:1.05;margin:0 0 6px;font-weight:300}
+#card p{margin:0 0 14px;color:var(--muted)}
+#miss{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px;padding:0;list-style:none}
+#miss li{font-size:14px;padding:4px 10px;border-radius:999px;background:var(--badl)}
+#miss li.s{background:var(--skipl)}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.btn.pri{background:var(--target);border-color:var(--target);color:#2b1d00}
+</style>
+<div id="end" role="dialog" aria-modal="true" aria-labelledby="endT">
+ <div id="card">
+  <h2 id="endT"></h2>
+  <p id="endS"></p>
+  <ul id="miss"></ul>
+  <div class="row"><button class="btn pri" id="again" type="button">Play again</button><button class="btn" id="practice" type="button">Practise the misses</button></div>
+ </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script>
+{
+const RENAME={'Antigua and Barb.':'Antigua and Barbuda','Bosnia and Herz.':'Bosnia and Herzegovina','Central African Rep.':'Central African Republic','Congo':'Republic of the Congo','Dem. Rep. Congo':'DR Congo','Dominican Rep.':'Dominican Republic','Eq. Guinea':'Equatorial Guinea','Macedonia':'North Macedonia','Marshall Is.':'Marshall Islands','S. Sudan':'South Sudan','Solomon Is.':'Solomon Islands','St. Kitts and Nevis':'Saint Kitts and Nevis','St. Vin. and Gren.':'Saint Vincent and the Grenadines','United States of America':'United States','eSwatini':'Eswatini','Vatican':'Vatican City','Faeroe Is.':'Faroe Islands','Falkland Is.':'Falkland Islands','Fr. Polynesia':'French Polynesia','Fr. S. Antarctic Lands':'French Southern Lands','British Virgin Is.':'British Virgin Islands','Cayman Is.':'Cayman Islands','Cook Is.':'Cook Islands','N. Cyprus':'Northern Cyprus','N. Mariana Is.':'Northern Mariana Islands','Pitcairn Is.':'Pitcairn Islands','S. Geo. and the Is.':'South Georgia and the South Sandwich Islands','Turks and Caicos Is.':'Turks and Caicos Islands','U.S. Virgin Is.':'U.S. Virgin Islands','W. Sahara':'Western Sahara','Wallis and Futuna Is.':'Wallis and Futuna','St-Barthélemy':'Saint Barthélemy','St-Martin':'Saint Martin','St. Pierre and Miquelon':'Saint Pierre and Miquelon','Heard I. and McDonald Is.':'Heard and McDonald Islands','Br. Indian Ocean Ter.':'British Indian Ocean Territory','Indian Ocean Ter.':'Australian Indian Ocean Territories','Ashmore and Cartier Is.':'Ashmore and Cartier Islands','São Tomé and Principe':'São Tomé and Príncipe'};
+const TERR=new Set(['American Samoa','Anguilla','Antarctica','Aruba','Ashmore and Cartier Is.','Bermuda','Br. Indian Ocean Ter.','British Virgin Is.','Cayman Is.','Cook Is.','Curaçao','Faeroe Is.','Falkland Is.','Fr. Polynesia','Fr. S. Antarctic Lands','Greenland','Guam','Guernsey','Heard I. and McDonald Is.','Hong Kong','Indian Ocean Ter.','Isle of Man','Jersey','Macao','Montserrat','N. Cyprus','N. Mariana Is.','New Caledonia','Niue','Norfolk Island','Pitcairn Is.','Puerto Rico','S. Geo. and the Is.','Saint Helena','Siachen Glacier','Sint Maarten','Somaliland','St-Barthélemy','St-Martin','St. Pierre and Miquelon','Turks and Caicos Is.','U.S. Virgin Is.','W. Sahara','Wallis and Futuna Is.','Åland']);
+const NOQUIZ=new Set(['Antarctica','Siachen Glacier','Ashmore and Cartier Is.','Indian Ocean Ter.','Heard I. and McDonald Is.']);
+const ALIAS={'United States':['USA','US','America','United States of America'],'United Kingdom':['UK','Britain','Great Britain','England'],'DR Congo':['Democratic Republic of the Congo','DRC','Congo-Kinshasa','Zaire'],'Republic of the Congo':['Congo','Congo-Brazzaville'],"Côte d'Ivoire":['Ivory Coast'],'Eswatini':['Swaziland'],'North Macedonia':['Macedonia'],'Myanmar':['Burma'],'Czechia':['Czech Republic'],'Timor-Leste':['East Timor'],'Cabo Verde':['Cape Verde'],'Netherlands':['Holland'],'South Korea':['Korea','Republic of Korea'],'North Korea':['DPRK'],'Vatican City':['Holy See','Vatican'],'Russia':['Russian Federation'],'Turkey':['Türkiye'],'United Arab Emirates':['UAE','Emirates'],'Bosnia and Herzegovina':['Bosnia'],'Micronesia':['Federated States of Micronesia'],'Palestine':['Palestinian Territories','State of Palestine'],'Vietnam':['Viet Nam'],'Brunei':['Brunei Darussalam'],'Laos':['Lao PDR'],'Central African Republic':['CAR'],'Saint Vincent and the Grenadines':['Saint Vincent','St Vincent'],'Saint Kitts and Nevis':['St Kitts'],'Trinidad and Tobago':['Trinidad'],'Antigua and Barbuda':['Antigua'],'Papua New Guinea':['PNG'],'Falkland Islands':['Malvinas'],'Faroe Islands':['Faeroe Islands']};
+
+const $=id=>document.getElementById(id);
+const norm=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/['’`]/g,'').replace(/&/g,' and ').replace(/\bst\.?(?=\s)/g,'saint').replace(/[^a-z0-9]+/g,' ').replace(/\bthe\b/g,' ').replace(/\s+/g,' ').trim();
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+const svg=d3.select('#map'),root=svg.append('g'),ring=svg.append('circle').attr('id','ring').attr('r',20).style('display','none');
+const mini=d3.select('#mini');
+let feats=[],paths,projection,path,W,H,entries=[];
+let queue=[],hist=[],pos=-1,st=new Map(),cur=null,busy=false,hi=0,shown=[],advanceT=null,missed=[],total=0;
+
+const zoom=d3.zoom().scaleExtent([1,60]).on('zoom',e=>{root.attr('transform',e.transform);placeRing(e.transform);drawVp(e.transform)});
+svg.call(zoom).on('dblclick.zoom',null);
+
+function layout(){
+ W=innerWidth;H=innerHeight;
+ projection=d3.geoNaturalEarth1().fitExtent([[10,60],[W-10,H-10]],{type:'Sphere'});
+ path=d3.geoPath(projection);
+ svg.attr('viewBox',[0,0,W,H]);
+ root.select('.sphere').attr('d',path({type:'Sphere'}));
+ root.select('.grat').attr('d',path(d3.geoGraticule10()));
+ paths&&paths.attr('d',path);
+ for(const f of feats)f.box=null;
+ zoom.translateExtent([[-W*.25,-H*.25],[W*1.25,H*1.25]]);
+}
+
+function focusBox(f){
+ if(f.box)return f.box;
+ let g=f.geometry,geo=f;
+ if(g.type==='MultiPolygon'){
+  const polys=g.coordinates.map(c=>({c,a:d3.geoArea({type:'Polygon',coordinates:c})}));
+  const max=d3.max(polys,p=>p.a);
+  geo={type:'MultiPolygon',coordinates:polys.filter(p=>p.a>=max*.25).map(p=>p.c)};
+ }
+ return f.box=path.bounds(geo);
+}
+
+function flyTo(f){
+ const [[x0,y0],[x1,y1]]=focusBox(f),dx=Math.max(x1-x0,1),dy=Math.max(y1-y0,1);
+ const k=Math.max(1,Math.min(26,.42/Math.max(dx/W,dy/(H-200))));
+ const cx=(x0+x1)/2,cy=(y0+y1)/2,ty=60+(H-260)/2;
+ const t=d3.zoomIdentity.translate(W/2-k*cx,ty-k*cy).scale(k);
+ const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ (reduce?svg:svg.transition().duration(1100).ease(d3.easeCubicInOut)).call(zoom.transform,t);
+}
+
+function placeRing(t){
+ if(!cur){ring.style('display','none');return}
+ const [[x0,y0],[x1,y1]]=focusBox(cur),k=t.k;
+ if(Math.max(x1-x0,y1-y0)*k>16){ring.style('display','none');return}
+ const [sx,sy]=t.apply([(x0+x1)/2,(y0+y1)/2]);
+ ring.style('display',null).attr('cx',sx).attr('cy',sy).classed('pulse',true);
+}
+
+let miniProj,mvp,mdot;
+function buildMini(){
+ const mw=190,mh=100;
+ miniProj=d3.geoNaturalEarth1().fitSize([mw,mh],{type:'Sphere'});
+ const mp=d3.geoPath(miniProj);
+ mini.attr('viewBox',[0,0,mw,mh]);
+ mini.append('g').selectAll('path').data(feats).join('path').attr('class','c').attr('d',mp);
+ mvp=mini.append('rect').attr('id','vp');mdot=mini.append('circle').attr('id','dot').attr('r',2.5);
+}
+function drawVp(t){
+ if(!mvp)return;
+ const s=miniProj.scale()/projection.scale();
+ const [a,b]=t.invert([0,60]),[c,d]=t.invert([W,H]);
+ const o=projection.translate(),mo=miniProj.translate();
+ const X=x=>mo[0]+(x-o[0])*s,Y=y=>mo[1]+(y-o[1])*s;
+ mvp.attr('x',X(a)).attr('y',Y(b)).attr('width',Math.max(2,X(c)-X(a))).attr('height',Math.max(2,Y(d)-Y(b)));
+ if(cur){const [[x0,y0],[x1,y1]]=focusBox(cur);mdot.attr('cx',X((x0+x1)/2)).attr('cy',Y((y0+y1)/2))}
+}
+
+function buildEntries(){
+ entries=[];
+ for(const f of feats){if(NOQUIZ.has(f.raw))continue;
+  entries.push({key:norm(f.name),label:f.name,canon:f.name});
+  for(const a of ALIAS[f.name]||[])entries.push({key:norm(a),label:a,canon:f.name,alias:true});
+ }
+}
+
+function suggest(qRaw){
+ const q=norm(qRaw);if(!q)return[];
+ const seen=new Map();
+ for(const e of entries){
+  let s=e.key.startsWith(q)?0:e.key.split(' ').some(w=>w.startsWith(q))?1:e.key.includes(q)?2:9;
+  if(s===9)continue;if(e.alias)s+=.5;
+  const prev=seen.get(e.canon);if(!prev||s<prev.s)seen.set(e.canon,{...e,s});
+ }
+ return [...seen.values()].sort((a,b)=>a.s-b.s||a.canon.localeCompare(b.canon)).slice(0,6);
+}
+
+function renderSug(){
+ const ul=$('sug');
+ ul.replaceChildren(...shown.map((e,i)=>{const li=document.createElement('li');li.className=i===hi?'hi':'';li.setAttribute('role','option');
+  li.textContent=e.canon;if(e.alias&&norm(e.label)!==norm(e.canon)){const sm=document.createElement('small');sm.textContent=e.label;li.append(sm)}
+  li.onmousedown=ev=>{ev.preventDefault();submit(e.canon)};return li}));
+ ul.classList.toggle('on',shown.length>0);
+}
+
+function setFb(cls,txt){const fb=$('fb');fb.className=cls;fb.textContent=txt}
+const S=f=>st.get(f);
+const resolved=f=>{const r=S(f).res;return r==='ok'||r==='gave'};
+function updStats(){
+ let ok=0,gave=0,skip=0,bad=0,open=0;
+ for(const f of hist){const s=S(f);bad+=s.wrong;if(s.res==='ok')ok++;else if(s.res==='gave')gave++;else{open++;if(s.res==='skip')skip++}}
+ $('sOk').textContent=ok;$('sGave').textContent=gave;$('sBad').textContent=bad;$('sSkip').textContent=skip;
+ $('sLeft').textContent=queue.length+open;
+ $('prog').style.width=(total?(ok+gave)/total*100:0)+'%';
+ $('qn').textContent='Country '+(pos+1)+' of '+total;
+}
+
+function start(list){
+ clearTimeout(advanceT);$('end').classList.remove('on');
+ paths.classed('ok gave skip tgt',false);
+ const terr=$('terr').checked;
+ queue=shuffle(list?list.slice():feats.filter(f=>!NOQUIZ.has(f.raw)&&(terr||!f.territory)));
+ total=queue.length;st=new Map(queue.map(f=>[f,{res:null,wrong:0}]));hist=[];pos=-1;cur=null;go(0);
+}
+
+function go(i){
+ clearTimeout(advanceT);
+ if(i<0)return;
+ if(i>=hist.length){const f=queue.shift();if(!f){updStats();finish();return}hist.push(f);i=hist.length-1}
+ if(cur)paths.filter(d=>d===cur).classed('tgt',false);
+ pos=i;cur=hist[pos];
+ const s=S(cur),done=resolved(cur);
+ paths.filter(d=>d===cur).classed('tgt',true).raise();
+ inp.value='';shown=[];renderSug();
+ inp.disabled=done;$('give').disabled=done;busy=done;
+ if(s.res==='ok')setFb('ok','Already answered — '+cur.name+'. Press Tab for the next one.');
+ else if(s.res==='gave')setFb('gave','You gave up on this one — it’s '+cur.name+'.');
+ else if(s.wrong)setFb('warn',s.wrong+' wrong '+(s.wrong>1?'guesses':'guess')+' so far — keep trying.');
+ else setFb('','');
+ if(!done)inp.focus();else document.activeElement&&document.activeElement.blur();
+ updStats();flyTo(cur);
+}
+const forward=()=>go(pos+1);
+const back=()=>{if(pos>0)go(pos-1)};
+
+function resolve(raw){
+ const q=norm(raw);if(!q)return null;
+ const ex=entries.find(e=>e.key===q);if(ex)return ex.canon;
+ return shown[hi]?shown[hi].canon:null;
+}
+
+function settle(res,cls,txt){
+ const s=S(cur);s.res=res;busy=true;inp.disabled=true;$('give').disabled=true;shown=[];renderSug();
+ paths.filter(d=>d===cur).classed('skip',false).classed(res,true);setFb(cls,txt);updStats();
+ advanceT=setTimeout(forward,res==='ok'?1100:2200);
+}
+
+function submit(raw){
+ if(busy||!cur)return;
+ const ans=resolve(raw);
+ if(!ans){setFb('warn',raw.trim()?'No country matches that — pick one from the list.':'Type a country name, press Tab to skip, or give up.');return}
+ const s=S(cur);
+ if(ans===cur.name)settle('ok','ok','Correct — '+cur.name+(s.wrong?' (after '+s.wrong+' wrong '+(s.wrong>1?'guesses':'guess')+')':''));
+ else{s.wrong++;updStats();setFb('bad','Not '+ans+' — try again.');inp.value='';shown=[];renderSug();
+  inp.classList.remove('shake');void inp.offsetWidth;inp.classList.add('shake');inp.focus()}
+}
+function giveUp(){if(busy||!cur)return;settle('gave','bad','The answer is '+cur.name)}
+function skip(){
+ if(!cur)return;
+ const s=S(cur);
+ if(!resolved(cur)){s.res='skip';paths.filter(d=>d===cur).classed('skip',true)}
+ forward();
+}
+
+function finish(){
+ svg.transition().duration(900).call(zoom.transform,d3.zoomIdentity);
+ if(cur)paths.filter(d=>d===cur).classed('tgt',false);
+ inp.disabled=true;$('give').disabled=true;busy=true;
+ const ok=hist.filter(f=>S(f).res==='ok'),first=ok.filter(f=>!S(f).wrong).length;
+ missed=hist.filter(f=>S(f).res!=='ok'||S(f).wrong);
+ const pct=total?Math.round(first/total*100):0;
+ const key='ntn-best-'+($('terr').checked?'t':'c'),best=+(store.get(key)||0);
+ if(total>=50&&pct>best)store.set(key,pct);
+ $('endT').textContent=ok.length+' of '+total+' named';
+ const gave=hist.filter(f=>S(f).res==='gave').length,open=hist.filter(f=>!resolved(f)).length;
+ $('endS').textContent=first+' on the first try ('+pct+'%) · '+gave+' given up · '+open+' skipped'+(total>=50?' · best '+Math.max(best,pct)+'%':'')+(missed.length?' — the ones to work on:':'')+(open?' Press Shift+Tab to go back to the skipped ones.':'');
+ $('miss').replaceChildren(...missed.map(f=>{const li=document.createElement('li');li.textContent=resolved(f)?f.name:'Skipped country';if(!resolved(f)||S(f).res==='ok')li.className='s';return li}));
+ $('practice').style.display=missed.length?'':'none';
+ $('end').classList.add('on');$('again').focus();
+}
+
+const inp=$('in');
+inp.addEventListener('input',()=>{shown=suggest(inp.value);hi=0;renderSug();if($('fb').className==='warn')setFb('','')});
+inp.addEventListener('keydown',e=>{
+ if(e.key==='Enter'){e.preventDefault();submit(inp.value)}
+ else if(e.key==='ArrowDown'&&shown.length){e.preventDefault();hi=(hi+1)%shown.length;renderSug()}
+ else if(e.key==='ArrowUp'&&shown.length){e.preventDefault();hi=(hi-1+shown.length)%shown.length;renderSug()}
+ else if(e.key==='Escape'){inp.value='';shown=[];renderSug()}
+});
+inp.addEventListener('blur',()=>setTimeout(()=>{shown=[];renderSug()},120));
+document.addEventListener('keydown',e=>{
+ if(e.target.closest&&e.target.closest('#bar'))return;
+ if($('end').classList.contains('on')){
+  if(e.key==='Tab'&&e.shiftKey&&hist.length){e.preventDefault();$('end').classList.remove('on');go(hist.length-1)}
+  return;
+ }
+ if(!cur)return;
+ if(e.key==='Tab'){e.preventDefault();e.shiftKey?back():skip();return}
+ if(busy&&e.key==='Enter'){e.preventDefault();forward();return}
+ if(e.target!==inp&&!busy&&e.key.length===1&&!e.metaKey&&!e.ctrlKey)inp.focus();
+});
+$('give').onclick=giveUp;
+svg.on('click',()=>{if(!busy&&cur)inp.focus()});
+$('restart').onclick=()=>start();
+$('terr').onchange=()=>start();
+$('again').onclick=()=>start();
+$('practice').onclick=()=>start(missed.slice());
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{layout();if(cur)flyTo(cur)},150)});
+
+(async()=>{
+ try{
+  const res=await fetch('countries-50m.json');
+  const reader=res.body&&res.body.getReader?res.body.getReader():null;let txt;
+  if(reader){const chunks=[];let got=0;for(;;){const {done,value}=await reader.read();if(done)break;chunks.push(value);got+=value.length;$('load').textContent='Loading the world map… '+Math.round(got/1024)+' KB'}
+   txt=new TextDecoder().decode(await new Blob(chunks).arrayBuffer())}else txt=await res.text();
+  const topo=JSON.parse(txt);
+  feats=topojson.feature(topo,topo.objects.countries).features;
+  for(const f of feats){f.raw=f.properties.name;f.name=RENAME[f.raw]||f.raw;f.territory=TERR.has(f.raw)}
+  root.append('path').attr('class','sphere');root.append('path').attr('class','grat');
+  paths=root.append('g').selectAll('path').data(feats).join('path').attr('class','c');
+  layout();buildMini();buildEntries();
+  $('load').remove();
+  start();
+ }catch(err){$('load').textContent='The map could not load. Reload the page to try again.';console.error(err)}
+})();
+}
+</script>
+</body>
+</html>
