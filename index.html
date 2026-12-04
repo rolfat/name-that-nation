@@ -86,8 +86,14 @@ button,input{font:inherit;color:inherit}
 #q{font-size:13px;color:var(--muted);margin:0 2px 6px;display:flex;justify-content:space-between;gap:8px}
 #q kbd{font:600 12px/1 "Hanken Grotesk",sans-serif;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:2px 5px;color:var(--ink)}
 .inrow{display:flex;gap:8px}
-#give{flex:none;min-height:48px;border-radius:10px}
-#give:disabled{opacity:.45;cursor:default}
+#go{flex:none;min-height:48px;border-radius:10px;padding:6px 18px}
+.acts{display:flex;gap:8px;margin-top:8px}
+.acts .btn{flex:1;min-height:44px;border-radius:10px}
+#ask .btn{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#ask .btn:disabled{opacity:.45;cursor:default}
+#ask .btn:disabled:hover{background:transparent}
+#go:disabled:hover{background:var(--target)}
+@media (hover:none),(pointer:coarse){#q .keys{display:none}}
 #in.shake{animation:shake .35s}
 @keyframes shake{0%,100%{transform:none}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 #in{flex:1;width:100%;font-size:18px;padding:11px 14px;border-radius:10px;border:2px solid var(--line);background:light-dark(#fff,#07192a);outline:none}
@@ -105,9 +111,14 @@ button,input{font:inherit;color:inherit}
 <div id="ask">
  <div id="box">
   <ul id="sug" role="listbox"></ul>
-  <p id="q"><span id="qn">Which country is highlighted?</span><span><kbd>Enter</kbd> answer · <kbd>Tab</kbd> next · <kbd>Shift</kbd>+<kbd>Tab</kbd> back</span></p>
+  <p id="q"><span id="qn">Which country is highlighted?</span><span class="keys"><kbd>Enter</kbd> answer · <kbd>Tab</kbd> next · <kbd>Shift</kbd>+<kbd>Tab</kbd> back</span></p>
   <div class="inrow">
-   <input id="in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Start typing a country…" aria-label="Country name" role="combobox" aria-controls="sug" aria-autocomplete="list" disabled>
+   <input id="in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Start typing a country…" aria-label="Country name" role="combobox" aria-controls="sug" aria-autocomplete="list" enterkeyhint="go" disabled>
+   <button class="btn pri" id="go" type="button" disabled>Guess</button>
+  </div>
+  <div class="acts">
+   <button class="btn" id="back" type="button" disabled>‹ Back</button>
+   <button class="btn" id="skip" type="button" disabled>Skip ›</button>
    <button class="btn" id="give" type="button" disabled>Give up</button>
   </div>
   <div id="fb" aria-live="assertive"></div>
@@ -131,7 +142,7 @@ button,input{font:inherit;color:inherit}
   <h2 id="endT"></h2>
   <p id="endS"></p>
   <ul id="miss"></ul>
-  <div class="row"><button class="btn pri" id="again" type="button">Play again</button><button class="btn" id="practice" type="button">Practise the misses</button></div>
+  <div class="row"><button class="btn pri" id="again" type="button">Play again</button><button class="btn" id="practice" type="button">Practise the misses</button><button class="btn" id="revisit" type="button">Go back to skipped</button></div>
  </div>
 </div>
 
@@ -272,13 +283,18 @@ function go(i){
  const s=S(cur),done=resolved(cur);
  paths.filter(d=>d===cur).classed('tgt',true).raise();
  inp.value='';shown=[];renderSug();
- inp.disabled=done;$('give').disabled=done;busy=done;
- if(s.res==='ok')setFb('ok','Already answered — '+cur.name+'. Press Tab for the next one.');
+ inp.disabled=done;busy=done;ctlState();
+ if(s.res==='ok')setFb('ok','Already answered — '+cur.name+'. Tap Next or press Tab for the next one.');
  else if(s.res==='gave')setFb('gave','You gave up on this one — it’s '+cur.name+'.');
  else if(s.wrong)setFb('warn',s.wrong+' wrong '+(s.wrong>1?'guesses':'guess')+' so far — keep trying.');
  else setFb('','');
  if(!done)inp.focus();else document.activeElement&&document.activeElement.blur();
  updStats();flyTo(cur);
+}
+function ctlState(){
+ $('go').disabled=busy||!cur;$('give').disabled=busy||!cur;
+ $('back').disabled=!cur||pos<=0;$('skip').disabled=!cur;
+ $('skip').textContent=busy?'Next ›':'Skip ›';
 }
 const forward=()=>go(pos+1);
 const back=()=>{if(pos>0)go(pos-1)};
@@ -290,7 +306,7 @@ function resolve(raw){
 }
 
 function settle(res,cls,txt){
- const s=S(cur);s.res=res;busy=true;inp.disabled=true;$('give').disabled=true;shown=[];renderSug();
+ const s=S(cur);s.res=res;busy=true;inp.disabled=true;ctlState();shown=[];renderSug();
  paths.filter(d=>d===cur).classed('skip',false).classed(res,true);setFb(cls,txt);updStats();
  advanceT=setTimeout(forward,res==='ok'?1100:2200);
 }
@@ -298,7 +314,7 @@ function settle(res,cls,txt){
 function submit(raw){
  if(busy||!cur)return;
  const ans=resolve(raw);
- if(!ans){setFb('warn',raw.trim()?'No country matches that — pick one from the list.':'Type a country name, press Tab to skip, or give up.');return}
+ if(!ans){setFb('warn',raw.trim()?'No country matches that — pick one from the list.':'Type a country name, skip it, or give up.');return}
  const s=S(cur);
  if(ans===cur.name)settle('ok','ok','Correct — '+cur.name+(s.wrong?' (after '+s.wrong+' wrong '+(s.wrong>1?'guesses':'guess')+')':''));
  else{s.wrong++;updStats();setFb('bad','Not '+ans+' — try again.');inp.value='';shown=[];renderSug();
@@ -315,7 +331,7 @@ function skip(){
 function finish(){
  svg.transition().duration(900).call(zoom.transform,d3.zoomIdentity);
  if(cur)paths.filter(d=>d===cur).classed('tgt',false);
- inp.disabled=true;$('give').disabled=true;busy=true;
+ inp.disabled=true;busy=true;cur=null;ctlState();
  const ok=hist.filter(f=>S(f).res==='ok'),first=ok.filter(f=>!S(f).wrong).length;
  missed=hist.filter(f=>S(f).res!=='ok'||S(f).wrong);
  const pct=total?Math.round(first/total*100):0;
@@ -323,9 +339,10 @@ function finish(){
  if(total>=50&&pct>best)store.set(key,pct);
  $('endT').textContent=ok.length+' of '+total+' named';
  const gave=hist.filter(f=>S(f).res==='gave').length,open=hist.filter(f=>!resolved(f)).length;
- $('endS').textContent=first+' on the first try ('+pct+'%) · '+gave+' given up · '+open+' skipped'+(total>=50?' · best '+Math.max(best,pct)+'%':'')+(missed.length?' — the ones to work on:':'')+(open?' Press Shift+Tab to go back to the skipped ones.':'');
+ $('endS').textContent=first+' on the first try ('+pct+'%) · '+gave+' given up · '+open+' skipped'+(total>=50?' · best '+Math.max(best,pct)+'%':'')+(missed.length?' — the ones to work on:':'')+(open?' You can go back to the skipped ones.':'');
  $('miss').replaceChildren(...missed.map(f=>{const li=document.createElement('li');li.textContent=resolved(f)?f.name:'Skipped country';if(!resolved(f)||S(f).res==='ok')li.className='s';return li}));
  $('practice').style.display=missed.length?'':'none';
+ $('revisit').style.display=open?'':'none';
  $('end').classList.add('on');$('again').focus();
 }
 
@@ -346,10 +363,17 @@ document.addEventListener('keydown',e=>{
  }
  if(!cur)return;
  if(e.key==='Tab'){e.preventDefault();e.shiftKey?back():skip();return}
+ if(e.target.closest&&e.target.closest('#ask button')&&(e.key==='Enter'||e.key===' '))return;
  if(busy&&e.key==='Enter'){e.preventDefault();forward();return}
  if(e.target!==inp&&!busy&&e.key.length===1&&!e.metaKey&&!e.ctrlKey)inp.focus();
 });
 $('give').onclick=giveUp;
+$('go').onclick=()=>submit(inp.value);
+$('skip').onclick=skip;
+$('back').onclick=back;
+$('revisit').onclick=()=>{$('end').classList.remove('on');go(hist.length-1)};
+// Keep the input focused (and the on-screen keyboard and suggestion list open) when tapping the game buttons
+for(const id of ['go','skip','back','give'])for(const t of ['pointerdown','mousedown'])$(id).addEventListener(t,e=>e.preventDefault());
 svg.on('click',()=>{if(!busy&&cur)inp.focus()});
 $('restart').onclick=()=>start();
 $('terr').onchange=()=>start();
